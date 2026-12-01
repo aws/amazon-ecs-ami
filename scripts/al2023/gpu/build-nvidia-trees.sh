@@ -177,10 +177,8 @@ build_flavor_modules() {
         die "branch $branch: building the $flavor kernel modules failed"
     fi
 
-    # Copy the modules into the tree and strip their debug symbols (strip -g), which nothing on the AMI reads and which
-    # make up most of each file's size
+    # Copy the modules into the tree. DKMS has already stripped their debug symbols.
     sudo cp "$dkms_dir/nvidia/$version/$kernel/$(uname -m)/module"/*.ko "$module_dir/"
-    sudo strip -g "$module_dir"/*.ko
 }
 
 # unpack_dkms_source BRANCH FLAVOR PACKAGE: unpack the DKMS source package the open or proprietary flavor builds from
@@ -206,13 +204,14 @@ extract_grid_source() {
     local version=${VERSION[$branch]}
     local source_dir=$TREES_BUILD_DIR/source/$branch-grid
     local extract_dir=$TREES_BUILD_DIR/grid-runfile
-    local runfile_key runfile
-    local - # pipefail for this function only, so a failed S3 listing fails the lookup too
-    set -o pipefail
+    local listing runfile_key runfile
 
-    # Find the runfile: list the bucket, keep this version's runfiles, and take the newest upload (sort by the listing's date and time columns). The 4th column is the file's path in the bucket.
-    runfile_key=$(aws s3 ls --recursive "s3://${EC2_GRID_DRIVER_S3_BUCKET}/" --no-sign-request |
-        grep "NVIDIA-Linux-x86_64-${version}" | sort -k1,2 | tail -1 | awk '{print $4}') || true
+    # Find the runfile: list the bucket, keep this version's runfiles, and take the newest upload (sort by the
+    # listing's date and time columns). The 4th column is the file's path in the bucket. The listing and the search
+    # fail separately, so each failure says what went wrong.
+    listing=$(aws s3 ls --recursive "s3://${EC2_GRID_DRIVER_S3_BUCKET}/" --no-sign-request) ||
+        die "branch $branch: cannot list s3://${EC2_GRID_DRIVER_S3_BUCKET}"
+    runfile_key=$(grep "NVIDIA-Linux-x86_64-${version}" <<<"$listing" | sort -k1,2 | tail -1 | awk '{print $4}') || true
     [[ -n $runfile_key ]] || die "branch $branch: no GRID runfile for $version in s3://${EC2_GRID_DRIVER_S3_BUCKET}"
 
     # Download it as the build user, into a temporary directory that user owns, and extract it without installing.
@@ -230,6 +229,10 @@ extract_grid_source() {
 
     # The same settings as the dkms.conf in the open flavor's DKMS package, except that the modules are built in the
     # source directory itself, so there's no BUILT_MODULE_LOCATION. The \$ are left for DKMS to fill in at build time.
+    # The five modules are the ones that dkms.conf lists. NVIDIA's list of the modules the source can build is
+    # NV_KERNEL_MODULES in kernel-open/Makefile
+    # (https://github.com/NVIDIA/open-gpu-kernel-modules/blob/main/kernel-open/Makefile); check it for new modules when
+    # moving a branch to a new major.
     sudo tee "$source_dir/nvidia-$version/dkms.conf" >/dev/null <<EOF
 PACKAGE_NAME="nvidia"
 PACKAGE_VERSION="$version"
