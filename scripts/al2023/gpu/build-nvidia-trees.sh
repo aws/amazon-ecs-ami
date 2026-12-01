@@ -211,7 +211,7 @@ extract_grid_source() {
     # fail separately, so each failure says what went wrong.
     listing=$(aws s3 ls --recursive "s3://${EC2_GRID_DRIVER_S3_BUCKET}/" --no-sign-request) ||
         die "branch $branch: cannot list s3://${EC2_GRID_DRIVER_S3_BUCKET}"
-    runfile_key=$(grep "NVIDIA-Linux-x86_64-${version}" <<<"$listing" | sort -k1,2 | tail -1 | awk '{print $4}') || true
+    runfile_key=$(grep -F "$version" <<<"$listing" | sort -k1,2 | tail -1 | awk '{print $4}') || true
     [[ -n $runfile_key ]] || die "branch $branch: no GRID runfile for $version in s3://${EC2_GRID_DRIVER_S3_BUCKET}"
 
     # Download it as the build user, into a temporary directory that user owns, and extract it without installing.
