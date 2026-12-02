@@ -198,7 +198,7 @@ unpack_dkms_source() {
 #
 # The runfile's kernel-open directory is the open modules' source with the GRID changes. Its dkms.conf is only a
 # template that NVIDIA's installer fills in, and the installer would install the driver natively, so the runfile is
-# only extracted and the dkms.conf is written here.
+# only extracted and the dkms.conf is written here. The GRID license daemon, nvidia-gridd, is also taken from it.
 extract_grid_source() {
     local branch=$1
     local version=${VERSION[$branch]}
@@ -215,17 +215,28 @@ extract_grid_source() {
     [[ -n $runfile_key ]] || die "branch $branch: no GRID runfile for $version in s3://${EC2_GRID_DRIVER_S3_BUCKET}"
 
     # Download it as the build user, into a temporary directory that user owns, and extract it without installing.
-    # The previous branch's extracted runfile is removed first, since the extract needs an empty directory.
+    # The previous branch's extracted runfile is removed first, since the extract needs an empty directory. Each step
+    # that can fail calls die, since set -e is off in the command substitution that runs this function.
     runfile=$(mktemp -d)/grid.run
-    aws s3 cp "s3://${EC2_GRID_DRIVER_S3_BUCKET}/$runfile_key" "$runfile" --no-sign-request --no-progress >&2
+    aws s3 cp "s3://${EC2_GRID_DRIVER_S3_BUCKET}/$runfile_key" "$runfile" --no-sign-request --no-progress >&2 ||
+        die "branch $branch: cannot download s3://${EC2_GRID_DRIVER_S3_BUCKET}/$runfile_key"
     chmod +x "$runfile"
     sudo rm -rf "$extract_dir"
-    sudo "$runfile" --extract-only --target "$extract_dir" >&2
+    sudo "$runfile" --extract-only --target "$extract_dir" >&2 || die "branch $branch: cannot extract $runfile_key"
     rm -rf "$(dirname "$runfile")"
 
     # DKMS builds from <source_dir>/nvidia-<version>
     sudo mkdir -p "$source_dir/nvidia-$version"
-    sudo cp -a "$extract_dir/kernel-open/." "$source_dir/nvidia-$version/"
+    sudo cp -a "$extract_dir/kernel-open/." "$source_dir/nvidia-$version/" ||
+        die "branch $branch: cannot copy kernel-open from $runfile_key"
+
+    # The GRID license daemon, which G6f and Gr6f need for their vGPU license, ships only in the runfile, so it and its
+    # systemd unit go into the tree's grid flavor while the runfile is extracted
+    sudo install -D -m 0755 "$extract_dir/nvidia-gridd" "$TREES_DIR/$branch/flavors/grid/usr/bin/nvidia-gridd" ||
+        die "branch $branch: cannot copy nvidia-gridd from $runfile_key"
+    sudo install -D -m 0644 "$extract_dir/init-scripts/systemd/nvidia-gridd.service" \
+        "$TREES_DIR/$branch/flavors/grid/usr/lib/systemd/system/nvidia-gridd.service" ||
+        die "branch $branch: cannot copy nvidia-gridd.service from $runfile_key"
 
     # The same settings as the dkms.conf in the open flavor's DKMS package, except that the modules are built in the
     # source directory itself, so there's no BUILT_MODULE_LOCATION. The \$ are left for DKMS to fill in at build time.
