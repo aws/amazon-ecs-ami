@@ -70,20 +70,13 @@ main() {
     module_name="nvidia" # Fallback to open-source kmod for all other devices
   fi
 
-  # Only on AMIs built with the per-version driver trees (nvidia_driver_trees_al2023), which put one tree per branch
-  # under /opt/nvidia (checking lts's, since nvlsm also installs into /opt/nvidia): pick this instance's branch,
-  # pb unless the GPU needs lts.
-  if [[ -d /opt/nvidia/lts ]]; then
-    local branch="pb"
-    if device-needs-lts; then
-      branch="lts"
-    fi
-    # The trees replace the native install, so the instance's tree is put in place instead of a native module loaded
-    exec /etc/ecs/nvidia-tree-setup.sh "${branch}" "${module_name}"
+  # Put the driver tree of the instance's branch in place (pb, unless the GPU needs lts), with the kernel modules of
+  # the flavor picked above
+  local branch="pb"
+  if device-needs-lts; then
+    branch="lts"
   fi
-
-  echo "Loading NVIDIA kernel module: ${module_name}"
-  exec kmod-util load "${module_name}"
+  exec /etc/ecs/nvidia-tree-setup.sh "${branch}" "${module_name}"
 }
 
 main "$@"

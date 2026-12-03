@@ -4,8 +4,7 @@ set -Eeuo pipefail
 
 # Sets up the instance's NVIDIA driver at boot from its driver tree: copies the driver's files into place, installs its
 # kernel modules, registers its packages with rpm and dnf, and starts its services. Each branch's tree is built by
-# build-nvidia-trees.sh under /opt/nvidia/<branch>; with nvidia_driver_trees_al2023 on, no driver is installed into
-# /usr at build time.
+# build-nvidia-trees.sh under /opt/nvidia/<branch>; no driver is installed into /usr at build time.
 #
 # Called by nvidia-driver-load.sh at every boot, with the instance's branch (pb or lts) and the kernel module it picked
 # (nvidia, nvidia-proprietary or nvidia-grid). The work is done once, on the instance's first boot; later boots only
