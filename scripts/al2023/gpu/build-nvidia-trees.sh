@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Functions that build a per-version NVIDIA driver tree for each branch in nvidia_driver_branches_al2023, under
-# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them in place of the native install, only
-# when nvidia_driver_trees_al2023 is on (off by default). They download and check each branch's packages, unpack them
-# into the branch's tree, and build the branch's kernel modules into it. At boot, nvidia-tree-setup.sh puts the
-# instance's tree in place.
+# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them. They download and check each branch's
+# packages, unpack them into the branch's tree, and build the branch's kernel modules into it. No driver is installed
+# into /usr at build time: at boot, nvidia-tree-setup.sh puts the instance's tree in place.
 
 TREES_BUILD_DIR=/opt/nvidia-build # scratch space for the build, removed at the end
 TREES_DIR=/opt/nvidia             # the trees, one per branch
