@@ -78,6 +78,8 @@ main() {
     if device-needs-lts; then
       branch="lts"
     fi
+    # The trees replace the native install, so the instance's tree is put in place instead of a native module loaded
+    exec /etc/ecs/nvidia-tree-setup.sh "${branch}" "${module_name}"
   fi
 
   echo "Loading NVIDIA kernel module: ${module_name}"

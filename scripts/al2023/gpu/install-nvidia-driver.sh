@@ -166,46 +166,71 @@ function archive-grid-kmod() {
 }
 
 ### Build All Driver Variants ###
-if [[ -z "$skip_grid_driver" ]]; then
-  archive-grid-kmod
+# Only for the native install: with the per-version driver trees (nvidia_driver_trees_al2023), each tree's prebuilt
+# modules replace these
+if [[ ${NVIDIA_DRIVER_TREES:-false} != "true" ]]; then
+  if [[ -z "$skip_grid_driver" ]]; then
+    archive-grid-kmod
+  fi
+  archive-proprietary-kmod
+  archive-open-kmod
 fi
-archive-proprietary-kmod
-archive-open-kmod
 
 ### Install GPU Drivers and Required Packages ###
 # NVIDIA installation doc: https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/amazon-linux.html
 # Amazon Linux 2023 repost: https://repost.aws/articles/ARwfQMxiC-QMOgWykD9mco1w/install-nvidia-gpu-driver-cuda-toolkit-nvidia-container-toolkit-on-amazon-ec2-instances-running-amazon-linux-2023-al2023
+# The driver packages, at the driver version. With the per-version driver trees, they're unpacked into each tree
+# instead (below), so only the packages that don't depend on the driver's version are installed here.
+NVIDIA_DRIVER_PACKAGES=(
+  nvidia-driver
+  nvidia-driver-cuda
+  libnvidia-fbc
+  nvidia-libXNVCtrl
+  nvidia-settings
+  nvidia-fabricmanager
+  nvidia-persistenced
+)
+native_driver_packages=()
+if [[ ${NVIDIA_DRIVER_TREES:-false} != "true" ]]; then
+  for package in "${NVIDIA_DRIVER_PACKAGES[@]}"; do
+    native_driver_packages+=("${package}-${NVIDIA_DRIVER_FULL_VERSION}")
+  done
+fi
 sudo dnf install -y \
-    "nvidia-driver-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "nvidia-driver-cuda-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "libnvidia-fbc-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "nvidia-libXNVCtrl-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "nvidia-settings-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "nvidia-fabricmanager-${NVIDIA_DRIVER_FULL_VERSION}" \
-    "nvidia-persistenced-${NVIDIA_DRIVER_FULL_VERSION}" \
+    "${native_driver_packages[@]}" \
     pciutils \
     xorg-x11-server-Xorg \
     nvidia-container-toolkit
 
 ### Per-version Driver Trees ###
-# Off by default (nvidia_driver_trees_al2023): a tree for each driver branch, built from the same packages
+# Off by default (nvidia_driver_trees_al2023): in place of the native install, a tree for each driver branch, built
+# from the driver packages at the branch's version. At boot, each instance puts its branch's tree in place.
 if [[ ${NVIDIA_DRIVER_TREES:-false} == "true" ]]; then
-  # The version-specific packages: every package the install above put on at the driver version, both the NVIDIA
-  # packages it names and the ones they pull in. Each driver tree needs all of them at its own version, since it
-  # replaces this install on the instances that use it.
-  mapfile -t VERSION_SPECIFIC_PACKAGES < <(rpm -qa --qf '%{NAME} %{VERSION}\n' |
-    awk -v version="$NVIDIA_DRIVER_FULL_VERSION" '$2 == version && $1 !~ /^kmod-nvidia-/ {print $1}' | sort -u)
-  echo "version-specific packages: ${#VERSION_SPECIFIC_PACKAGES[@]} (${VERSION_SPECIFIC_PACKAGES[*]})"
   source /tmp/build-nvidia-trees.sh
   read_driver_branches
-  # Download and check each branch's packages, unpack them into the branch's tree, and build the branch's kernel
-  # modules into it
+  import_repo_keys
+  # Download and check every branch's packages first, since set_aside_shared_packages compares the branches' downloads
   for branch in "${NAMES[@]}"; do
-    download_branch_packages "$branch" "${VERSION_SPECIFIC_PACKAGES[@]}"
+    download_branch_packages "$branch" "${NVIDIA_DRIVER_PACKAGES[@]}"
+  done
+  set_aside_shared_packages
+  # Then unpack each branch's own packages into its tree and build its kernel modules into it
+  for branch in "${NAMES[@]}"; do
     unpack_branch "$branch"
     build_branch_modules "$branch" "$RUNNING_KERNEL" "$skip_grid_driver"
   done
+  install_shared_packages
   sudo rm -rf "$TREES_BUILD_DIR"
+
+  # The driver packages are unpacked, not installed, so their install scripts don't run. nvidia-persistenced's creates
+  # the user and group the persistence daemon runs as, so they're created here the same way.
+  sudo getent group nvidia-persistenced >/dev/null || sudo groupadd -r nvidia-persistenced
+  sudo getent passwd nvidia-persistenced >/dev/null ||
+    sudo useradd -r -g nvidia-persistenced -d /var/run/nvidia-persistenced -s /sbin/nologin \
+      -c "NVIDIA Persistence Daemon" nvidia-persistenced
+
+  # nvidia-driver-load.sh calls this at boot to put the instance's tree in place
+  sudo install -m 0755 /tmp/nvidia-tree-setup.sh /etc/ecs/nvidia-tree-setup.sh
 fi
 
 # Lock NVIDIA packages to prevent automatic updates
@@ -252,13 +277,17 @@ sudo systemctl enable set-nvidia-clocks.service
 sudo systemctl enable nvidia-mps.service
 
 ### NVIDIA Service Configuration ###
-# The Fabric Manager service needs to be started and enabled on EC2 P4d instances
-# in order to configure NVLinks and NVSwitches
-sudo systemctl enable nvidia-fabricmanager
+# Only for the native install, whose packages put these units on: with the per-version driver trees, the units come
+# with each tree, and nvidia-tree-setup.sh enables them at boot
+if [[ ${NVIDIA_DRIVER_TREES:-false} != "true" ]]; then
+  # The Fabric Manager service needs to be started and enabled on EC2 P4d instances
+  # in order to configure NVLinks and NVSwitches
+  sudo systemctl enable nvidia-fabricmanager
 
-# NVIDIA Persistence Daemon needs to be started and enabled on P5 instances
-# to maintain persistent software state in the NVIDIA driver.
-sudo systemctl enable nvidia-persistenced
+  # NVIDIA Persistence Daemon needs to be started and enabled on P5 instances
+  # to maintain persistent software state in the NVIDIA driver.
+  sudo systemctl enable nvidia-persistenced
+fi
 
 ### Cleanup Build-Time Configuration ###
 # Remove the hardcoded DKMS configuration to prevent it from being baked into the AMI

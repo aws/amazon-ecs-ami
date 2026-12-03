@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Functions that build a per-version NVIDIA driver tree for each branch in nvidia_driver_branches_al2023, under
-# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them after the native install, only when
-# nvidia_driver_trees_al2023 is on (off by default). So far they download and check each branch's packages, unpack
-# them into the branch's tree, and build the branch's kernel modules into it. Nothing reads the trees yet: the native
-# driver still runs the AMI.
+# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them in place of the native install, only
+# when nvidia_driver_trees_al2023 is on (off by default). They download and check each branch's packages, unpack them
+# into the branch's tree, and build the branch's kernel modules into it. At boot, nvidia-tree-setup.sh puts the
+# instance's tree in place.
 
 TREES_BUILD_DIR=/opt/nvidia-build # scratch space for the build, removed at the end
 TREES_DIR=/opt/nvidia             # the trees, one per branch
@@ -55,25 +55,35 @@ pinned_version() {
     awk -F'"' -v key="$1" '$1 ~ "^" key " *= *$" {print $2}' "$NVIDIA_DRIVER_VERSION_FILE"
 }
 
-# download_branch_packages NAME PACKAGE...: download branch NAME's version of the version-specific PACKAGEs, the
+# import_repo_keys: import the signing keys of the Amazon Linux and NVIDIA repos (their gpgkey= lines), which
+# download_branch_packages checks every package against. dnf imports a repo's key only when it installs a package, and
+# the driver packages are downloaded, not installed.
+import_repo_keys() {
+    local key keys
+    # A gpgkey= line can list several keys, separated by spaces, so the lines are split into words
+    read -ra keys <<<"$(sed -n 's|^gpgkey=file://||p' /etc/yum.repos.d/amazonlinux.repo \
+        /etc/yum.repos.d/amazonlinux-nvidia.repo | tr '\n' ' ')"
+    for key in "${keys[@]}"; do
+        sudo rpm --import "$key" || die "cannot import the signing key $key"
+    done
+}
+
+# download_branch_packages NAME PACKAGE...: download branch NAME's version of the driver PACKAGEs, the
 # DKMS source packages its flavors build from, and check every signature.
 #
 # Each branch's packages are downloaded in one dnf transaction, so dnf resolves them together and every dependency comes
-# out at the branch's version, plus the other dependencies the host doesn't have yet (egl-wayland for 580, egl-wayland2
-# for 595). A branch whose version is already installed is downloaded with reinstall: dnf install skips installed
-# packages.
+# out at the branch's version, plus the other dependencies the host doesn't have yet (such as the X libraries the
+# driver needs, egl-wayland for 580 and egl-wayland2 for 595). No driver is installed on the host, so dnf downloads all
+# of them.
 download_branch_packages() {
     local name=$1 version=${VERSION[$1]} download_dir=$TREES_BUILD_DIR/download/$1 dkms_dir=$TREES_BUILD_DIR/dkms/$1
     shift
-    local package flavor rpm_file result action=install
+    local package flavor rpm_file result
     local package_specs=() dkms_packages=() rpm_files=()
     sudo mkdir -p "$download_dir" "$dkms_dir"
 
     for package in "$@"; do package_specs+=("$package-$version"); done
-    if [[ $(rpm -q --qf '%{VERSION}' nvidia-driver-cuda 2>/dev/null) == "$version" ]]; then
-        action=reinstall
-    fi
-    sudo dnf -y "$action" --downloadonly --downloaddir="$download_dir" "${package_specs[@]}"
+    sudo dnf -y install --downloadonly --downloaddir="$download_dir" "${package_specs[@]}"
 
     # dnf has to resolve a kmod-nvidia-*-dkms package, since nvidia-kmod-common requires nvidia-kmod at the same version
     # and only those provide it, so they can't be excluded from the transaction. They're build inputs, downloaded per
@@ -105,6 +115,38 @@ download_branch_packages() {
         [[ $result == *"signatures OK" ]] || die "branch $name: not signed by an imported key: $result"
     done
     echo "branch $name: ${#rpm_files[@]} packages signed by an imported key"
+}
+
+# set_aside_shared_packages: move the packages every branch downloaded at the same version (the same file in every
+# branch's download), such as the X libraries the driver needs, into the scratch space's shared/. They're the same in
+# every tree, so they're installed once, the usual way (install_shared_packages), and kept out of the trees. Every other
+# downloaded package is specific to its branch and stays in its download for unpack_branch. Called after
+# download_branch_packages has run for every branch.
+set_aside_shared_packages() {
+    local shared_dir=$TREES_BUILD_DIR/shared package file_name branch
+    sudo mkdir -p "$shared_dir"
+    # A shared package is in every branch's download, so looking through the first branch's finds them all
+    for package in "$TREES_BUILD_DIR/download/${NAMES[0]}"/*.rpm; do
+        file_name=$(basename "$package")
+        # Shared only if every other branch downloaded the same file
+        for branch in "${NAMES[@]:1}"; do
+            [[ -f $TREES_BUILD_DIR/download/$branch/$file_name ]] || continue 2
+        done
+        for branch in "${NAMES[@]}"; do
+            sudo mv -f "$TREES_BUILD_DIR/download/$branch/$file_name" "$shared_dir/"
+        done
+    done
+}
+
+# install_shared_packages: install the packages set_aside_shared_packages set aside. Called only after every tree is
+# built: when a dnf install succeeds, dnf deletes the packages it downloaded earlier, the trees' downloads included.
+install_shared_packages() {
+    shopt -s nullglob
+    local shared_packages=("$TREES_BUILD_DIR/shared"/*.rpm)
+    shopt -u nullglob
+    if [[ ${#shared_packages[@]} -gt 0 ]]; then
+        sudo dnf -y install "${shared_packages[@]}"
+    fi
 }
 
 # unpack_branch BRANCH: unpack each of the branch's downloaded packages into its tree, /opt/nvidia/<branch>. The tree
