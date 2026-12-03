@@ -3,7 +3,8 @@
 set -Eeuo pipefail
 
 # Put the instance's NVIDIA driver tree in place at boot: copy the branch's driver files into /usr and /etc, install its
-# prebuilt kernel modules where modprobe finds them, and start the driver's daemons. Each branch's tree is built by
+# prebuilt kernel modules where modprobe finds them, register its packages with rpm and dnf, and enable and start the
+# driver's units. Each branch's tree is built by
 # build-nvidia-trees.sh under /opt/nvidia/<branch>; with nvidia_driver_trees_al2023 on, no driver is installed into
 # /usr at build time.
 #
@@ -17,6 +18,7 @@ readonly KERNEL_VERSION
 readonly TREES_DIR="/opt/nvidia"                                               # one tree per branch
 readonly STATE_FILE="/var/lib/nvidia-driver-trees/setup"                       # the branch, flavor and kernel set up
 readonly TREE_MODULES_DIR="/lib/modules/${KERNEL_VERSION}/updates/nvidia-tree" # where the tree's modules are installed
+readonly VERSIONLOCK_LIST="/etc/dnf/plugins/versionlock.list"                  # dnf's version locks
 
 # The tree's directory of prebuilt modules for FLAVOR and the running kernel
 tree-modules-dir() {
@@ -39,6 +41,17 @@ copy-tree-files() {
     ldconfig
 }
 
+# Make rpm and dnf know about the driver now in /usr. rpm --justdb updates only the rpm database, from the tree's copies
+# of the packages without their files (--replacepkgs, so a boot interrupted after this step can do it again). The
+# branch's dnf version locks are added, so dnf doesn't install a package at another version of the driver.
+register-tree-packages() {
+    local branch=$1
+
+    rpm -U --justdb --replacepkgs --nodeps --noscripts --notriggers --nosignature --nodigest \
+        "${TREES_DIR}/${branch}/package-records"/*.rpm
+    cat "${TREES_DIR}/${branch}/versionlock.list" >>"${VERSIONLOCK_LIST}"
+}
+
 # Install the flavor's prebuilt modules into updates/nvidia-tree, and tell depmod to prefer them over any other module
 # of the same name. udev, nvidia-persistenced and nvidia-smi then load them as usual.
 install-tree-modules() {
@@ -52,19 +65,25 @@ install-tree-modules() {
     depmod -a
 }
 
-# Enable the driver's daemons, whose unit files came with the tree, and start them on this first boot. --no-block lets
-# them start once this boot step finishes: nvidia-kmod-load.service is ordered before them. The fabric manager and the
-# persistence daemon run on every instance, as before the trees; the GRID license daemon only with the grid flavor.
+# Enable the driver's units, whose unit files came with the tree, and start its daemons on this first boot.
+#   - The units are enabled the way the packages' install scripts would: by the driver's systemd presets (in
+#     /usr/lib/systemd/system-preset, also from the tree), which enable the persistence daemon, the fabric manager,
+#     nvidia-powerd and the suspend and resume units. The GRID license daemon has no preset, so it's enabled only with
+#     the grid flavor.
+#   - Units enabled now would only start on the next boot, so the daemons are started too. --no-block lets them start
+#     once this boot step finishes: nvidia-kmod-load.service is ordered before them.
+#   - set-nvidia-clocks.service requires the persistence daemon, whose unit didn't exist yet when this boot started, so
+#     systemd dropped it from the boot; it's started now with the daemons (and runs after them).
 start-driver-daemons() {
-    local flavor=$1 daemons=(nvidia-persistenced nvidia-fabricmanager)
+    local branch=$1 flavor=$2 units=() daemons=(nvidia-persistenced nvidia-fabricmanager nvidia-powerd)
 
+    systemctl daemon-reload
+    mapfile -t units < <(basename -a "${TREES_DIR}/${branch}/usr/lib/systemd/system"/nvidia-*.service)
+    systemctl preset "${units[@]}"
     if [[ ${flavor} == "grid" ]]; then
+        systemctl enable nvidia-gridd
         daemons+=(nvidia-gridd)
     fi
-    systemctl daemon-reload
-    systemctl enable "${daemons[@]}"
-    # set-nvidia-clocks.service requires the persistence daemon, whose unit didn't exist yet when this boot started, so
-    # systemd dropped it from the boot; it's started now with the daemons (and runs after them)
     systemctl start --no-block "${daemons[@]}" set-nvidia-clocks.service
 }
 
@@ -92,8 +111,9 @@ main() {
     fi
 
     copy-tree-files "${branch}" "${flavor}"
+    register-tree-packages "${branch}"
     install-tree-modules "${branch}" "${flavor}"
-    start-driver-daemons "${flavor}"
+    start-driver-daemons "${branch}" "${flavor}"
     # Recorded only after every step finished, so a boot interrupted partway sets up again next time
     mkdir -p "$(dirname "${STATE_FILE}")"
     echo "${branch} ${flavor} ${KERNEL_VERSION}" >"${STATE_FILE}"
