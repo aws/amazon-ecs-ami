@@ -210,7 +210,8 @@ build {
       "scripts/al2023/gpu/set-nvidia-clocks",
       "scripts/al2023/gpu/set-nvidia-clocks.service",
       "scripts/al2023/gpu/nvidia-mps.service",
-      "scripts/al2023/gpu/build-nvidia-trees.sh"
+      "scripts/al2023/gpu/build-nvidia-trees.sh",
+      "scripts/al2023/gpu/nvidia-tree-setup.sh"
     ]
     destination = "/tmp/"
     only        = ["amazon-ebs.al2023gpu"]
