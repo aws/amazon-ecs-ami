@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Functions that build a per-version NVIDIA driver tree for each branch in nvidia_driver_branches_al2023, under
-# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them in place of the native install, only
-# when nvidia_driver_trees_al2023 is on (off by default). They download and check each branch's packages, unpack them
-# into the branch's tree, and build the branch's kernel modules into it. At boot, nvidia-tree-setup.sh puts the
-# instance's tree in place.
+# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them. They download and check each branch's
+# packages, unpack them into the branch's tree, and build the branch's kernel modules into it. No driver is installed
+# into /usr at build time: at boot, nvidia-tree-setup.sh puts the instance's tree in place.
 
 TREES_BUILD_DIR=/opt/nvidia-build # scratch space for the build, removed at the end
 TREES_DIR=/opt/nvidia             # the trees, one per branch
@@ -305,4 +304,46 @@ BUILT_MODULE_NAME[4]="nvidia-peermem"
 DEST_MODULE_LOCATION[4]="/extra"
 EOF
     echo "$source_dir"
+}
+
+# save_package_records BRANCH: save what the boot needs to make rpm and dnf match the branch's files once they're in
+# /usr, into the branch's tree:
+#   versionlock.list  a dnf version lock line for each of the branch's packages, in the format the versionlock plugin
+#                     writes (name-epoch:version-release.*)
+#   package-records/  a copy of each package without its files, for rpm --justdb at boot
+save_package_records() {
+    local branch=$1 tree_dir=$TREES_DIR/$1 package
+    rpm -qp --qf '%{name}-%{epochnum}:%{version}-%{release}.*\n' "$TREES_BUILD_DIR/download/$branch"/*.rpm |
+        sudo tee "$tree_dir/versionlock.list" >/dev/null
+    sudo mkdir -p "$tree_dir/package-records"
+    for package in "$TREES_BUILD_DIR/download/$branch"/*.rpm; do
+        write_package_record "$package" "$tree_dir/package-records/$(basename "$package")"
+    done
+}
+
+# Python, to find where an RPM file's headers end. An RPM file is a 96-byte lead, then the signature header (padded to
+# a multiple of 8 bytes), then the main header, then the payload (the package's compressed files). Each header starts
+# with 16 bytes: 8 of magic and reserved space, then its number of entries and the size of its data, and each entry
+# takes 16 bytes. Only the first 16 MiB are read, which holds the headers of any of these packages.
+PRINT_HEADERS_END='
+import struct, sys
+
+with open(sys.argv[1], "rb") as package:
+    data = package.read(16 << 20)
+
+def header_end(start):
+    entries, data_size = struct.unpack(">II", data[start + 8 : start + 16])
+    return start + 16 + entries * 16 + data_size
+
+signature_end = header_end(96)
+signature_end += (8 - signature_end % 8) % 8
+print(header_end(signature_end))
+'
+
+# write_package_record PACKAGE RECORD: write PACKAGE's lead and headers, without its payload, to RECORD. rpm --justdb
+# reads only the headers, so the record registers the package without the size of its files.
+write_package_record() {
+    local package=$1 record=$2 headers_end
+    headers_end=$(python3 -c "$PRINT_HEADERS_END" "$package")
+    head -c "$headers_end" "$package" | sudo tee "$record" >/dev/null
 }
