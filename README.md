@@ -99,6 +99,31 @@ sudo dnf versionlock clear
 > [!IMPORTANT]
 > When updates to these packages are necessary, customers should consider using the latest AMI version that includes the required updates. If updating existing instances is required, a careful approach involving unlocking, updating, and re-locking packages should be employed, always ensuring GPU functionality is maintained throughout the process.
 
+## NVIDIA driver branches in AL2023 ECS GPU AMIs
+
+AL2023 ECS GPU AMIs carry two NVIDIA driver branches. Each branch's major version is in `nvidia_driver_majors_al2023` and its kernel module flavors in `nvidia_driver_branches_al2023` (`variables.pkr.hcl`), and its full version is `nvidia_driver_version_al2023_<branch>` in `NVIDIA_DRIVER_VERSION`. The build fails if a branch has no version.
+
+- **pb** (595, open and grid flavors): used by every GPU except the ones below.
+- **lts** (580, proprietary flavor): used by the GPUs NVIDIA's newer drivers no longer support, listed in `NVIDIA_LTS_SUBDEVICES` in `scripts/al2023/gpu/nvidia-driver-load.sh` (P3, P3dn and G3 instances).
+
+At build time, `scripts/al2023/gpu/build-nvidia-trees.sh` builds a driver tree for each branch under `/opt/nvidia/<branch>`: the branch's driver packages, unpacked, with its kernel modules prebuilt for each flavor. The parts few instances use (the lts tree and pb's grid modules) are stored compressed. No driver is installed into `/usr` at build time.
+
+At boot, `nvidia-driver-load.sh` picks the instance's branch and flavor from the GPU's PCI IDs, and on the instance's first boot `nvidia-tree-setup.sh` puts that tree in place: it copies the driver's files into `/usr` and `/etc`, registers the driver's packages with rpm and dnf, installs the prebuilt modules, starts the driver's daemons, and removes the other branch's tree. Its log is in `journalctl -u nvidia-kmod-load`.
+
+The prebuilt modules match the AMI's kernel, which is version-locked (see above). An instance whose kernel is updated has no modules for the new kernel, and `nvidia-kmod-load.service` fails; use a newer AMI instead.
+
+### Driver updates within a major
+
+`scripts/check-update.sh` keeps each branch's version in `NVIDIA_DRIVER_VERSION` at NVIDIA's newest release within the branch's major, and a change starts a new AMI release. pb's version must also be in every partition's GRID bucket, since pb builds the grid flavor. If either branch's version can't be checked, the check fails.
+
+### Moving pb to a new major (for example 615)
+
+1. Qualify the new driver on the GPU families pb serves, including the grid flavor and its vGPU license on G6f and Gr6f.
+2. Check that the new major still has every package in `NVIDIA_DRIVER_PACKAGES` (`scripts/al2023/gpu/install-nvidia-driver.sh`), and that its `kernel-open/Makefile` (`NV_KERNEL_MODULES`) lists no kernel module beyond the five in the grid flavor's `dkms.conf` (`extract_grid_source` in `build-nvidia-trees.sh`).
+3. If the new major drops any GPU pb serves, add that GPU's PCI device and subsystem IDs (`<device>:<subsystem>`, as `lspci -n -mm` shows them) to `NVIDIA_LTS_SUBDEVICES`, so it stays on lts.
+4. Set pb's major in `nvidia_driver_majors_al2023` (`pb = "615"`) and its version in `NVIDIA_DRIVER_VERSION` (`nvidia_driver_version_al2023_pb`), to a version that's in every GRID bucket.
+5. Build the AMI and test each GPU family pb and lts serve before releasing.
+
 ## Memory Overcommit Fix for g6f.large instance type
 
 `g6f.large` instances require memory overcommit configuration to run ECS tasks with NVIDIA GPU support. Add this to your EC2 UserData or run directly on the instance:
