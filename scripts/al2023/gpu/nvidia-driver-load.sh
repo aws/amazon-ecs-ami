@@ -70,8 +70,7 @@ main() {
     module_name="nvidia" # Fallback to open-source kmod for all other devices
   fi
 
-  # Put the driver tree of the instance's branch in place (pb, unless the GPU needs lts), with the kernel modules of
-  # the flavor picked above
+  # Set up the driver tree for this GPU: lts if the GPU needs it, otherwise pb
   local branch="pb"
   if device-needs-lts; then
     branch="lts"

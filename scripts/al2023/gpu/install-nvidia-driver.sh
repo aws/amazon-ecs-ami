@@ -38,11 +38,9 @@ if [ -n "$AIR_GAPPED" ]; then
 fi
 
 ### NVIDIA driver trees ###
-# The driver isn't installed into /usr here: each branch in nvidia_driver_branches_al2023 gets a driver tree under
-# /opt/nvidia/<branch> (build-nvidia-trees.sh), with its kernel modules prebuilt for each flavor (open, proprietary,
-# grid), and at boot each instance puts its branch's tree in place (nvidia-tree-setup.sh). Each branch's exact version
-# is nvidia_driver_version_al2023_<branch> in the NVIDIA_DRIVER_VERSION file uploaded by Packer, kept current by
-# check-update.sh; read_driver_branches reads them and fails the build if one is missing.
+# The driver isn't installed here. Each driver branch gets its own tree under /opt/nvidia/<branch>, and each instance
+# sets up its branch's tree at boot. Each branch's version is nvidia_driver_version_al2023_<branch> in
+# NVIDIA_DRIVER_VERSION.
 
 # Some regions do not have access to the GRID driver S3 bucket, skip GRID driver
 skip_grid_driver=""
@@ -62,8 +60,7 @@ sudo dnf install -y \
     nvidia-container-toolkit
 
 ### Per-version Driver Trees ###
-# A tree for each driver branch, built from the driver packages at the branch's version; dnf adds the packages they
-# depend on. At boot, each instance puts its branch's tree in place.
+# The driver packages each tree is built from, at the branch's version. dnf adds what they depend on.
 NVIDIA_DRIVER_PACKAGES=(
   nvidia-driver
   nvidia-driver-cuda
@@ -76,7 +73,7 @@ NVIDIA_DRIVER_PACKAGES=(
 source /tmp/build-nvidia-trees.sh
 read_driver_branches
 import_repo_keys
-# Download and check every branch's packages first, since set_aside_shared_packages compares the branches' downloads
+# Download every branch first, since set_aside_shared_packages compares the downloads
 for branch in "${NAMES[@]}"; do
   download_branch_packages "$branch" "${NVIDIA_DRIVER_PACKAGES[@]}"
 done
@@ -101,7 +98,7 @@ sudo getent passwd nvidia-persistenced >/dev/null ||
     -c "NVIDIA Persistence Daemon" nvidia-persistenced
 sudo "$TREES_DIR/${NAMES[0]}/usr/sbin/nvidia-boot-update" post
 
-# nvidia-driver-load.sh calls this at boot to put the instance's tree in place
+# nvidia-driver-load.sh runs this at boot to set up the instance's tree
 sudo install -m 0755 /tmp/nvidia-tree-setup.sh /etc/ecs/nvidia-tree-setup.sh
 
 # Lock NVIDIA packages to prevent automatic updates
