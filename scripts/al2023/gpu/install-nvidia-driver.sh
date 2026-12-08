@@ -214,7 +214,7 @@ if [[ ${NVIDIA_DRIVER_TREES:-false} == "true" ]]; then
     download_branch_packages "$branch" "${NVIDIA_DRIVER_PACKAGES[@]}"
   done
   set_aside_shared_packages
-  # Then unpack each branch's own packages into its tree, build its kernel modules into it, and save its package records
+  # Then unpack each branch into its tree, build its kernel modules and save its package records
   for branch in "${NAMES[@]}"; do
     unpack_branch "$branch"
     build_branch_modules "$branch" "$RUNNING_KERNEL" "$skip_grid_driver"
@@ -223,14 +223,11 @@ if [[ ${NVIDIA_DRIVER_TREES:-false} == "true" ]]; then
   install_shared_packages
   sudo rm -rf "$TREES_BUILD_DIR"
 
-  # The driver packages are unpacked, not installed, so their install scripts don't run. They do three things, which are
-  # done here or at boot instead:
-  #   - nvidia-persistenced's creates the user and group the persistence daemon runs as, created here with the same
-  #     commands (its pre-install script in the AL2023 nvidia repo's package; rpm -qp --scripts on the package shows it)
-  #   - nvidia-kmod-common's (nvidia-boot-update post) adds the kernel command line options that keep the open-source
-  #     nouveau and nova-core drivers from claiming the GPU. It's the same in every branch, so the first tree's copy runs.
-  #   - the others apply the systemd presets of the driver's units, which nvidia-tree-setup.sh applies at boot, once
-  #     the units are in /usr
+  # We unpack the driver packages instead of installing them, so their install scripts never run
+  # (rpm -qp --scripts <package> shows them). Those scripts:
+  #   - create the user the persistence daemon runs as. We create it here with the same commands.
+  #   - add kernel options that stop the nouveau and nova-core drivers from taking the GPU. We run that script here.
+  #   - turn on the driver's services. nvidia-tree-setup.sh does that at boot.
   sudo getent group nvidia-persistenced >/dev/null || sudo groupadd -r nvidia-persistenced
   sudo getent passwd nvidia-persistenced >/dev/null ||
     sudo useradd -r -g nvidia-persistenced -d /var/run/nvidia-persistenced -s /sbin/nologin \

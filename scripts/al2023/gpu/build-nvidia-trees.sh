@@ -307,11 +307,9 @@ EOF
     echo "$source_dir"
 }
 
-# save_package_records BRANCH: save what the boot needs to make rpm and dnf match the branch's files once they're in
-# /usr, into the branch's tree:
-#   versionlock.list  a dnf version lock line for each of the branch's packages, in the format the versionlock plugin
-#                     writes (name-epoch:version-release.*)
-#   package-records/  a copy of each package without its files, for rpm --justdb at boot
+# save_package_records BRANCH: save what rpm and dnf need at boot to know the branch's driver is installed:
+#   versionlock.list  one dnf lock line per package, so dnf won't install a different driver version
+#   package-records/  each package with its files stripped out, for rpm --justdb
 save_package_records() {
     local branch=$1 tree_dir=$TREES_DIR/$1 package
     rpm -qp --qf '%{name}-%{epochnum}:%{version}-%{release}.*\n' "$TREES_BUILD_DIR/download/$branch"/*.rpm |
@@ -322,10 +320,8 @@ save_package_records() {
     done
 }
 
-# Python, to find where an RPM file's headers end. An RPM file is a 96-byte lead, then the signature header (padded to
-# a multiple of 8 bytes), then the main header, then the payload (the package's compressed files). Each header starts
-# with 16 bytes: 8 of magic and reserved space, then its number of entries and the size of its data, and each entry
-# takes 16 bytes. Only the first 16 MiB are read, which holds the headers of any of these packages.
+# Python that prints where an RPM's headers end. An RPM is a 96-byte lead, a signature header padded to 8 bytes, the
+# main header, then the compressed files. Each header's size is in its first 16 bytes. The headers fit in 16 MiB.
 PRINT_HEADERS_END='
 import struct, sys
 
@@ -341,8 +337,7 @@ signature_end += (8 - signature_end % 8) % 8
 print(header_end(signature_end))
 '
 
-# write_package_record PACKAGE RECORD: write PACKAGE's lead and headers, without its payload, to RECORD. rpm --justdb
-# reads only the headers, so the record registers the package without the size of its files.
+# write_package_record PACKAGE RECORD: copy just PACKAGE's headers to RECORD. That's all rpm --justdb needs.
 write_package_record() {
     local package=$1 record=$2 headers_end
     headers_end=$(python3 -c "$PRINT_HEADERS_END" "$package")

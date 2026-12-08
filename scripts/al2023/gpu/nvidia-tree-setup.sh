@@ -2,9 +2,8 @@
 
 set -Eeuo pipefail
 
-# Put the instance's NVIDIA driver tree in place at boot: copy the branch's driver files into /usr and /etc, install its
-# prebuilt kernel modules where modprobe finds them, register its packages with rpm and dnf, and enable and start the
-# driver's units. Each branch's tree is built by
+# Sets up the instance's NVIDIA driver at boot from its driver tree: copies the driver's files into place, installs its
+# kernel modules, registers its packages with rpm and dnf, and starts its services. Each branch's tree is built by
 # build-nvidia-trees.sh under /opt/nvidia/<branch>; with nvidia_driver_trees_al2023 on, no driver is installed into
 # /usr at build time.
 #
@@ -41,9 +40,9 @@ copy-tree-files() {
     ldconfig
 }
 
-# Make rpm and dnf know about the driver now in /usr. rpm --justdb updates only the rpm database, from the tree's copies
-# of the packages without their files (--replacepkgs, so a boot interrupted after this step can do it again). The
-# branch's dnf version locks are added, so dnf doesn't install a package at another version of the driver.
+# Tell rpm and dnf the driver is installed. rpm --justdb only updates rpm's database, since the files are already in
+# place, and --replacepkgs lets it run again after an interrupted boot. The locks stop dnf from installing a different
+# driver version.
 register-tree-packages() {
     local branch=$1
 
@@ -65,15 +64,12 @@ install-tree-modules() {
     depmod -a
 }
 
-# Enable the driver's units, whose unit files came with the tree, and start its daemons on this first boot.
-#   - The units are enabled the way the packages' install scripts would: by the driver's systemd presets (in
-#     /usr/lib/systemd/system-preset, also from the tree), which enable the persistence daemon, the fabric manager,
-#     nvidia-powerd and the suspend and resume units. The GRID license daemon has no preset, so it's enabled only with
-#     the grid flavor.
-#   - Units enabled now would only start on the next boot, so the daemons are started too. --no-block lets them start
-#     once this boot step finishes: nvidia-kmod-load.service is ordered before them.
-#   - set-nvidia-clocks.service requires the persistence daemon, whose unit didn't exist yet when this boot started, so
-#     systemd dropped it from the boot; it's started now with the daemons (and runs after them).
+# Turn on the driver's services and start them.
+#   - systemctl preset turns on the same services the packages would on install. The GRID license daemon has no
+#     preset, so we turn it on ourselves for GRID GPUs.
+#   - Services turned on mid-boot wait for the next boot, so we start them now. --no-block starts them right after
+#     this boot step finishes.
+#   - set-nvidia-clocks needs the persistence daemon, which didn't exist yet when this boot started, so we start it too.
 start-driver-daemons() {
     local branch=$1 flavor=$2 units=() daemons=(nvidia-persistenced nvidia-fabricmanager nvidia-powerd)
 
