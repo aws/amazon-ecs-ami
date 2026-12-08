@@ -2,8 +2,8 @@
 
 set -Eeuo pipefail
 
-# Put the instance's NVIDIA driver tree in place at boot: copy the branch's driver files into /usr and /etc, install its
-# prebuilt kernel modules where modprobe finds them, and start the driver's daemons. Each branch's tree is built by
+# Sets up the instance's NVIDIA driver at boot from its driver tree: copies the driver's files into place, installs its
+# kernel modules, registers its packages with rpm and dnf, and starts its services. Each branch's tree is built by
 # build-nvidia-trees.sh under /opt/nvidia/<branch>; with nvidia_driver_trees_al2023 on, no driver is installed into
 # /usr at build time.
 #
@@ -17,6 +17,7 @@ readonly KERNEL_VERSION
 readonly TREES_DIR="/opt/nvidia"                                               # one tree per branch
 readonly STATE_FILE="/var/lib/nvidia-driver-trees/setup"                       # the branch, flavor and kernel set up
 readonly TREE_MODULES_DIR="/lib/modules/${KERNEL_VERSION}/updates/nvidia-tree" # where the tree's modules are installed
+readonly VERSIONLOCK_LIST="/etc/dnf/plugins/versionlock.list"                  # dnf's version locks
 
 # The tree's directory of prebuilt modules for FLAVOR and the running kernel
 tree-modules-dir() {
@@ -39,6 +40,17 @@ copy-tree-files() {
     ldconfig
 }
 
+# Tell rpm and dnf the driver is installed. rpm --justdb only updates rpm's database, since the files are already in
+# place, and --replacepkgs lets it run again after an interrupted boot. The locks stop dnf from installing a different
+# driver version.
+register-tree-packages() {
+    local branch=$1
+
+    rpm -U --justdb --replacepkgs --nodeps --noscripts --notriggers --nosignature --nodigest \
+        "${TREES_DIR}/${branch}/package-records"/*.rpm
+    cat "${TREES_DIR}/${branch}/versionlock.list" >>"${VERSIONLOCK_LIST}"
+}
+
 # Install the flavor's prebuilt modules into updates/nvidia-tree, and tell depmod to prefer them over any other module
 # of the same name. udev, nvidia-persistenced and nvidia-smi then load them as usual.
 install-tree-modules() {
@@ -52,19 +64,22 @@ install-tree-modules() {
     depmod -a
 }
 
-# Enable the driver's daemons, whose unit files came with the tree, and start them on this first boot. --no-block lets
-# them start once this boot step finishes: nvidia-kmod-load.service is ordered before them. The fabric manager and the
-# persistence daemon run on every instance, as before the trees; the GRID license daemon only with the grid flavor.
+# Turn on the driver's services and start them.
+#   - systemctl preset turns on the same services the packages would on install. The GRID license daemon has no
+#     preset, so we turn it on ourselves for GRID GPUs.
+#   - Services turned on mid-boot wait for the next boot, so we start them now. --no-block starts them right after
+#     this boot step finishes.
+#   - set-nvidia-clocks needs the persistence daemon, which didn't exist yet when this boot started, so we start it too.
 start-driver-daemons() {
-    local flavor=$1 daemons=(nvidia-persistenced nvidia-fabricmanager)
+    local branch=$1 flavor=$2 units=() daemons=(nvidia-persistenced nvidia-fabricmanager nvidia-powerd)
 
+    systemctl daemon-reload
+    mapfile -t units < <(basename -a "${TREES_DIR}/${branch}/usr/lib/systemd/system"/nvidia-*.service)
+    systemctl preset "${units[@]}"
     if [[ ${flavor} == "grid" ]]; then
+        systemctl enable nvidia-gridd
         daemons+=(nvidia-gridd)
     fi
-    systemctl daemon-reload
-    systemctl enable "${daemons[@]}"
-    # set-nvidia-clocks.service requires the persistence daemon, whose unit didn't exist yet when this boot started, so
-    # systemd dropped it from the boot; it's started now with the daemons (and runs after them)
     systemctl start --no-block "${daemons[@]}" set-nvidia-clocks.service
 }
 
@@ -92,8 +107,9 @@ main() {
     fi
 
     copy-tree-files "${branch}" "${flavor}"
+    register-tree-packages "${branch}"
     install-tree-modules "${branch}" "${flavor}"
-    start-driver-daemons "${flavor}"
+    start-driver-daemons "${branch}" "${flavor}"
     # Recorded only after every step finished, so a boot interrupted partway sets up again next time
     mkdir -p "$(dirname "${STATE_FILE}")"
     echo "${branch} ${flavor} ${KERNEL_VERSION}" >"${STATE_FILE}"

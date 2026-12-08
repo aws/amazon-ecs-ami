@@ -214,20 +214,25 @@ if [[ ${NVIDIA_DRIVER_TREES:-false} == "true" ]]; then
     download_branch_packages "$branch" "${NVIDIA_DRIVER_PACKAGES[@]}"
   done
   set_aside_shared_packages
-  # Then unpack each branch's own packages into its tree and build its kernel modules into it
+  # Then unpack each branch into its tree, build its kernel modules and save its package records
   for branch in "${NAMES[@]}"; do
     unpack_branch "$branch"
     build_branch_modules "$branch" "$RUNNING_KERNEL" "$skip_grid_driver"
+    save_package_records "$branch"
   done
   install_shared_packages
   sudo rm -rf "$TREES_BUILD_DIR"
 
-  # The driver packages are unpacked, not installed, so their install scripts don't run. nvidia-persistenced's creates
-  # the user and group the persistence daemon runs as, so they're created here the same way.
+  # We unpack the driver packages instead of installing them, so their install scripts never run
+  # (rpm -qp --scripts <package> shows them). Those scripts:
+  #   - create the user the persistence daemon runs as. We create it here with the same commands.
+  #   - add kernel options that stop the nouveau and nova-core drivers from taking the GPU. We run that script here.
+  #   - turn on the driver's services. nvidia-tree-setup.sh does that at boot.
   sudo getent group nvidia-persistenced >/dev/null || sudo groupadd -r nvidia-persistenced
   sudo getent passwd nvidia-persistenced >/dev/null ||
     sudo useradd -r -g nvidia-persistenced -d /var/run/nvidia-persistenced -s /sbin/nologin \
       -c "NVIDIA Persistence Daemon" nvidia-persistenced
+  sudo "$TREES_DIR/${NAMES[0]}/usr/sbin/nvidia-boot-update" post
 
   # nvidia-driver-load.sh calls this at boot to put the instance's tree in place
   sudo install -m 0755 /tmp/nvidia-tree-setup.sh /etc/ecs/nvidia-tree-setup.sh

@@ -306,3 +306,40 @@ DEST_MODULE_LOCATION[4]="/extra"
 EOF
     echo "$source_dir"
 }
+
+# save_package_records BRANCH: save what rpm and dnf need at boot to know the branch's driver is installed:
+#   versionlock.list  one dnf lock line per package, so dnf won't install a different driver version
+#   package-records/  each package with its files stripped out, for rpm --justdb
+save_package_records() {
+    local branch=$1 tree_dir=$TREES_DIR/$1 package
+    rpm -qp --qf '%{name}-%{epochnum}:%{version}-%{release}.*\n' "$TREES_BUILD_DIR/download/$branch"/*.rpm |
+        sudo tee "$tree_dir/versionlock.list" >/dev/null
+    sudo mkdir -p "$tree_dir/package-records"
+    for package in "$TREES_BUILD_DIR/download/$branch"/*.rpm; do
+        write_package_record "$package" "$tree_dir/package-records/$(basename "$package")"
+    done
+}
+
+# Python that prints where an RPM's headers end. An RPM is a 96-byte lead, a signature header padded to 8 bytes, the
+# main header, then the compressed files. Each header's size is in its first 16 bytes. The headers fit in 16 MiB.
+PRINT_HEADERS_END='
+import struct, sys
+
+with open(sys.argv[1], "rb") as package:
+    data = package.read(16 << 20)
+
+def header_end(start):
+    entries, data_size = struct.unpack(">II", data[start + 8 : start + 16])
+    return start + 16 + entries * 16 + data_size
+
+signature_end = header_end(96)
+signature_end += (8 - signature_end % 8) % 8
+print(header_end(signature_end))
+'
+
+# write_package_record PACKAGE RECORD: copy just PACKAGE's headers to RECORD. That's all rpm --justdb needs.
+write_package_record() {
+    local package=$1 record=$2 headers_end
+    headers_end=$(python3 -c "$PRINT_HEADERS_END" "$package")
+    head -c "$headers_end" "$package" | sudo tee "$record" >/dev/null
+}
