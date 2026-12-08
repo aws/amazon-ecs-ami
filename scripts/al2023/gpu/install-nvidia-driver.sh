@@ -225,7 +225,8 @@ if [[ ${NVIDIA_DRIVER_TREES:-false} == "true" ]]; then
 
   # The driver packages are unpacked, not installed, so their install scripts don't run. They do three things, which are
   # done here or at boot instead:
-  #   - nvidia-persistenced's creates the user and group the persistence daemon runs as, created here the same way
+  #   - nvidia-persistenced's creates the user and group the persistence daemon runs as, created here with the same
+  #     commands (its pre-install script in the AL2023 nvidia repo's package; rpm -qp --scripts on the package shows it)
   #   - nvidia-kmod-common's (nvidia-boot-update post) adds the kernel command line options that keep the open-source
   #     nouveau and nova-core drivers from claiming the GPU. It's the same in every branch, so the first tree's copy runs.
   #   - the others apply the systemd presets of the driver's units, which nvidia-tree-setup.sh applies at boot, once
