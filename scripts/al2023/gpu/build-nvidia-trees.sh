@@ -344,3 +344,33 @@ write_package_record() {
     headers_end=$(python3 -c "$PRINT_HEADERS_END" "$package")
     head -c "$headers_end" "$package" | sudo tee "$record" >/dev/null
 }
+
+# compress_rarely_used_parts: compress the tree parts most instances never use, to make the AMI smaller.
+# nvidia-tree-setup.sh unpacks a part the first time an instance needs it. Most GPUs use the open kernel modules, so:
+#   - a branch without the open flavor (lts, for P3, P3dn and G3) is compressed whole
+#   - a branch with it (pb) is left as it is, except its other flavors' modules (grid, for G6f)
+# zstd -19 is slow to compress but fast to unpack, so the slow part happens once, at build time.
+compress_rarely_used_parts() {
+    local name flavor part parts=()
+    local - # pipefail for this function only, so a failed tar fails the build instead of deleting the part
+    set -o pipefail
+    for name in "${NAMES[@]}"; do
+        if [[ " ${FLAVORS[$name]} " != *" open "* ]]; then
+            parts+=("$TREES_DIR/$name")
+            continue
+        fi
+        for flavor in ${FLAVORS[$name]}; do
+            if [[ $flavor != open ]]; then
+                parts+=("$TREES_DIR/$name/flavors/$flavor")
+            fi
+        done
+    done
+    for part in "${parts[@]}"; do
+        if [[ -d $part ]]; then
+            # Archive the directory by name from its parent (-C), so it unpacks back to the same place
+            sudo tar -C "$(dirname "$part")" -cf - "$(basename "$part")" | sudo zstd -q -19 -T0 -o "$part.tar.zst" ||
+                die "cannot compress $part"
+            sudo rm -rf "$part"
+        fi
+    done
+}

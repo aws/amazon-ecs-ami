@@ -24,6 +24,16 @@ tree-modules-dir() {
     echo "${TREES_DIR}/${branch}/flavors/${flavor}/lib/modules/${KERNEL_VERSION}/extra"
 }
 
+# Unpack a tree part the build compressed (PATH.tar.zst), the first time it's needed, then delete the archive.
+unpack-if-compressed() {
+    local path=$1
+
+    if [[ ! -d ${path} && -f ${path}.tar.zst ]]; then
+        zstd -dcq "${path}.tar.zst" | tar -C "$(dirname "${path}")" -xf -
+        rm -f "${path}.tar.zst"
+    fi
+}
+
 # Copy the branch's driver files over /usr and /etc, then the flavor's own files if it has any (the grid flavor's
 # license daemon, nvidia-gridd). /etc gets the driver's configuration, such as the OpenCL ICD and, for lts, the
 # nvidia-drm modeset option. --reflink=auto shares the data blocks instead of copying them on XFS, the AMI's root
@@ -113,6 +123,8 @@ main() {
         return 0
     fi
 
+    unpack-if-compressed "${TREES_DIR}/${branch}"
+    unpack-if-compressed "${TREES_DIR}/${branch}/flavors/${flavor}"
     if [[ ! -d $(tree-modules-dir "${branch}" "${flavor}") ]]; then
         echo >&2 "the ${branch} tree has no ${flavor} modules for kernel ${KERNEL_VERSION}"
         exit 1
