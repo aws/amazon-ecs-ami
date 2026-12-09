@@ -103,6 +103,8 @@ sudo install -m 0755 /tmp/nvidia-tree-setup.sh /etc/ecs/nvidia-tree-setup.sh
 
 # Lock NVIDIA packages to prevent automatic updates
 # Updates can break compatibility between driver and kernel modules
+# No driver packages are installed here, so this locks nvidia-container-toolkit, kmod and the X packages. The driver's
+# own packages are locked at boot, from the instance's tree (nvidia-tree-setup.sh).
 sudo dnf versionlock 'nvidia*' 'kmod*' 'libnvidia*' 'xorg*'
 
 # Ensure gridd.conf exists for the nvidia-gridd service when it starts up

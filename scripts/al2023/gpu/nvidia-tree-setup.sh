@@ -27,7 +27,9 @@ tree-modules-dir() {
 # Copy the branch's driver files over /usr and /etc, then the flavor's own files if it has any (the grid flavor's
 # license daemon, nvidia-gridd). /etc gets the driver's configuration, such as the OpenCL ICD and, for lts, the
 # nvidia-drm modeset option. --reflink=auto shares the data blocks instead of copying them on XFS, the AMI's root
-# filesystem, so the copy is nearly instant. ldconfig then lets programs find the tree's libraries.
+# filesystem, so the copy is nearly instant. ldconfig then lets programs find the tree's libraries. This only writes the
+# driver packages' own files: packages every branch shares were installed normally at build time and kept out of the
+# tree.
 copy-tree-files() {
     local branch=$1 flavor=$2
 
@@ -40,18 +42,25 @@ copy-tree-files() {
 }
 
 # Tell rpm and dnf the driver is installed. rpm --justdb only updates rpm's database, since the files are already in
-# place, and --replacepkgs lets it run again after an interrupted boot. The locks stop dnf from installing a different
-# driver version.
+# place, and --replacepkgs lets it run again after an interrupted boot. The checks it skips don't apply here:
+#   --nodeps                 the shared dependencies were installed normally at build time
+#   --noscripts --notriggers the install scripts' steps are done separately (see install-nvidia-driver.sh)
+#   --nosignature --nodigest the records have no files to check; the full packages were checked at build time
+# The version locks stop dnf from installing a different driver version. Lines already in the list are skipped, so an
+# interrupted boot that runs this again doesn't add them twice.
 register-tree-packages() {
-    local branch=$1
+    local branch=$1 line
 
     rpm -U --justdb --replacepkgs --nodeps --noscripts --notriggers --nosignature --nodigest \
         "${TREES_DIR}/${branch}/package-records"/*.rpm
-    cat "${TREES_DIR}/${branch}/versionlock.list" >>"${VERSIONLOCK_LIST}"
+    touch "${VERSIONLOCK_LIST}"
+    while read -r line; do
+        grep -qxF "${line}" "${VERSIONLOCK_LIST}" || echo "${line}" >>"${VERSIONLOCK_LIST}"
+    done <"${TREES_DIR}/${branch}/versionlock.list"
 }
 
 # Install the flavor's prebuilt modules into updates/nvidia-tree, and tell depmod to prefer them over any other module
-# of the same name. udev, nvidia-persistenced and nvidia-smi then load them as usual.
+# of the same name. Nothing here loads them: the persistence daemon opens the GPU when it starts, and that loads them.
 install-tree-modules() {
     local branch=$1 flavor=$2 module
 
@@ -69,6 +78,9 @@ install-tree-modules() {
 #   - Services turned on mid-boot wait for the next boot, so we start them now. --no-block starts them right after
 #     this boot step finishes.
 #   - set-nvidia-clocks needs the persistence daemon, which didn't exist yet when this boot started, so we start it too.
+#   - The fabric manager and nvidia-powerd start everywhere, as on today's AMI, since NVIDIA's presets turn them on.
+#     The fabric manager only does anything on NVSwitch types (P4d, P5), and nvidia-powerd only on laptops with
+#     Dynamic Boost. Elsewhere they exit right away.
 start-driver-daemons() {
     local branch=$1 flavor=$2 units=() daemons=(nvidia-persistenced nvidia-fabricmanager nvidia-powerd)
 

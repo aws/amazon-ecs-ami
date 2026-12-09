@@ -45,6 +45,7 @@ read_driver_branches() {
             *) die "branch $name: unknown flavor '$flavor'" ;;
             esac
         done
+        # Logged so the build log shows each branch's version and flavors
         echo "branch $name: ${VERSION[$name]} (flavors: ${FLAVORS[$name]})"
     done
 }
@@ -87,6 +88,7 @@ download_branch_packages() {
     # and only those provide it, so they can't be excluded from the transaction. They're build inputs, downloaded per
     # flavor below, so the resolved copy is removed.
     sudo rm -f "$download_dir"/kmod-nvidia-*-dkms-*.rpm
+    # Logged so the build log shows exactly which packages went into each tree
     echo "branch $name: packages:"
     rpm -qp --nosignature --qf '  %{NAME} %{VERSION}\n' "$download_dir"/*.rpm | sort
 
@@ -104,7 +106,8 @@ download_branch_packages() {
 
     # dnf checks the packages only against the repo metadata, which isn't signed (repo_gpgcheck=0), and the packages are
     # unpacked rather than installed, so no install transaction checks their signatures either. Each one must be signed
-    # by a key the native install imported. rpmkeys exits 0 for an unsigned package, so the output is matched.
+    # by one of the repos' keys, which import_repo_keys imports. rpmkeys exits 0 for an unsigned package, so the output
+    # is matched.
     shopt -s nullglob
     rpm_files=("$download_dir"/*.rpm "$dkms_dir"/*.rpm)
     shopt -u nullglob

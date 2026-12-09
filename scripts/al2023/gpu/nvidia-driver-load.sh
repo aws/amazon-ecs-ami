@@ -2,7 +2,7 @@
 
 set -Eeuo pipefail
 
-# Exit early if no NVIDIA devices are present
+# Exit early if no NVIDIA devices are present. kmod-util is only used for this check now.
 if ! kmod-util has-nvidia-device; then
   echo >&2 "no NVIDIA devices are present, not loading kernel module!"
   exit 0
@@ -20,7 +20,8 @@ readonly NVIDIA_PROPRIETARY_SUBDEVICES=(
   "13f2:113a" # G3 instances
 )
 # GPUs that need the LTS driver branch (580) instead of the default PB (595): P3 and G3 instances, whose GPUs NVIDIA
-# no longer supports after 580
+# no longer supports after 580. The proprietary list above picks the kernel module flavor and this one picks the
+# branch. They're the same GPUs today, because NVIDIA dropped exactly the GPUs that need proprietary modules.
 readonly NVIDIA_LTS_SUBDEVICES=(
   "1db1:1212" # P3 instances
   "1db5:1249" # P3dn instances
