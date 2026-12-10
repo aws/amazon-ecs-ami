@@ -43,7 +43,8 @@ copy-tree-files() {
 
 # Tell rpm and dnf the driver is installed. rpm --justdb only updates rpm's database, since the files are already in
 # place, and --replacepkgs lets it run again after an interrupted boot. The checks it skips don't apply here:
-#   --nodeps                 the shared dependencies were installed normally at build time
+#   --nodeps                 nvidia-kmod-common requires nvidia-kmod, which only the DKMS packages provide, and the
+#                            tree has prebuilt modules instead. The shared dependencies were installed at build time.
 #   --noscripts --notriggers the install scripts' steps are done separately (see install-nvidia-driver.sh)
 #   --nosignature --nodigest the records have no files to check; the full packages were checked at build time
 # The version locks stop dnf from installing a different driver version. Lines already in the list are skipped, so an
