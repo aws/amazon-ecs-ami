@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
 set -ex
 
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+# Load common functions.
+. "${DIR}/functions.sh" || exit 1
+
 # Below command actually runs `sudo dnf clean all` for AL2023.
 # See https://docs.aws.amazon.com/linux/al2023/ug/package-management.html for more details.
 sudo yum clean all
-
-function retry_rm() {
-    local path="$1"
-    for i in {1..5}; do
-        sudo rm -rf "$path" && return 0
-        sleep 3
-    done
-    return 1
-}
 
 function cleanup() {
     FILES=("$@")
