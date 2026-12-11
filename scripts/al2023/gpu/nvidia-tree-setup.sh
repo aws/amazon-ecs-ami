@@ -95,6 +95,18 @@ start-driver-daemons() {
     systemctl start --no-block "${daemons[@]}" set-nvidia-clocks.service
 }
 
+# Remove the other branch's tree, which this instance never uses, to free its space. The branch names are listed
+# instead of removing everything else in /opt/nvidia, because nvlsm also installs there.
+remove-other-tree() {
+    local branch=$1 other
+
+    for other in lts pb; do
+        if [[ ${other} != "${branch}" ]]; then
+            rm -rf "${TREES_DIR:?}/${other}" "${TREES_DIR:?}/${other}.tar.zst"
+        fi
+    done
+}
+
 main() {
     local branch=$1 module_name=$2 flavor
 
@@ -125,6 +137,7 @@ main() {
     # Recorded only after every step finished, so a boot interrupted partway sets up again next time
     mkdir -p "$(dirname "${STATE_FILE}")"
     echo "${branch} ${flavor} ${KERNEL_VERSION}" >"${STATE_FILE}"
+    remove-other-tree "${branch}"
 }
 
 main "$@"
