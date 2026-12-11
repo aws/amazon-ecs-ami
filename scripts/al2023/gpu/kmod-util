@@ -14,10 +14,13 @@ for path in /usr/bin/dkms /usr/sbin/dkms; do
   fi
 done
 
-if [ -z "$DKMS" ]; then
-  echo >&2 "$(date '+%Y-%m-%dT%H:%M:%S%z')" "[kmod-util]" "ERROR: dkms not found"
-  exit 1
-fi
+# Only the DKMS commands need dkms. has-nvidia-device only reads the PCI bus, so it works without dkms installed.
+function require-dkms() {
+  if [ -z "$DKMS" ]; then
+    log "ERROR: dkms not found"
+    exit 1
+  fi
+}
 
 # Custom directory for storing DKMS module archives
 # This path is used to store compressed kernel module tarballs that can be loaded on demand
@@ -206,6 +209,7 @@ function main() {
 
   case "$COMMAND" in
     load|remove|archive|build|module-version)
+      require-dkms
       "${COMMAND}" "$MODULE_NAME"
       ;;
     has-nvidia-device)

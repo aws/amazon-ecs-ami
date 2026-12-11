@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Functions that build a per-version NVIDIA driver tree for each branch in nvidia_driver_branches_al2023, under
-# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them in place of the native install, only
-# when nvidia_driver_trees_al2023 is on (off by default). They download and check each branch's packages, unpack them
-# into the branch's tree, and build the branch's kernel modules into it. At boot, nvidia-tree-setup.sh puts the
-# instance's tree in place.
+# /opt/nvidia/<branch>. install-nvidia-driver.sh sources this file and calls them. They download each branch's packages,
+# unpack them into its tree and build its kernel modules. At boot, nvidia-tree-setup.sh sets up the instance's tree.
 
 TREES_BUILD_DIR=/opt/nvidia-build # scratch space for the build, removed at the end
 TREES_DIR=/opt/nvidia             # the trees, one per branch
@@ -47,6 +45,7 @@ read_driver_branches() {
             *) die "branch $name: unknown flavor '$flavor'" ;;
             esac
         done
+        # Logged so the build log shows each branch's version and flavors
         echo "branch $name: ${VERSION[$name]} (flavors: ${FLAVORS[$name]})"
     done
 }
@@ -89,6 +88,7 @@ download_branch_packages() {
     # and only those provide it, so they can't be excluded from the transaction. They're build inputs, downloaded per
     # flavor below, so the resolved copy is removed.
     sudo rm -f "$download_dir"/kmod-nvidia-*-dkms-*.rpm
+    # Logged so the build log shows exactly which packages went into each tree
     echo "branch $name: packages:"
     rpm -qp --nosignature --qf '  %{NAME} %{VERSION}\n' "$download_dir"/*.rpm | sort
 
@@ -106,7 +106,8 @@ download_branch_packages() {
 
     # dnf checks the packages only against the repo metadata, which isn't signed (repo_gpgcheck=0), and the packages are
     # unpacked rather than installed, so no install transaction checks their signatures either. Each one must be signed
-    # by a key the native install imported. rpmkeys exits 0 for an unsigned package, so the output is matched.
+    # by one of the repos' keys, which import_repo_keys imports. rpmkeys exits 0 for an unsigned package, so the output
+    # is matched.
     shopt -s nullglob
     rpm_files=("$download_dir"/*.rpm "$dkms_dir"/*.rpm)
     shopt -u nullglob

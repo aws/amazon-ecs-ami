@@ -283,13 +283,6 @@ variable "nvidia_driver_branches_al2023" {
   }
 }
 
-variable "nvidia_driver_trees_al2023" {
-  type        = bool
-  description = "Build a per-version NVIDIA driver tree for each branch in nvidia_driver_branches_al2023 into the AL2023 GPU AMI. Off by default: the AMI is built as before. Nothing uses the trees at boot yet."
-  default     = false
-}
-
-
 variable "dcgm_version_al2023" {
   type        = string
   description = "DCGM major version for AL2023 GPU AMIs. Used to install the datacenter-gpu-manager-4-core package."
