@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -ex
 
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+# Load common functions.
+. "${DIR}/functions.sh" || exit 1
+
 # Makes sure that a compatible version of gcc is used for compiling NVIDIA driver.
 set_compatible_gcc_version_for_nvidia_compile() {
     # Currently a compatible version of gcc is assumed to be used by default, unless the AMI recipe uses kernel 5.10.
@@ -76,7 +80,7 @@ if [[ $AMI_TYPE != "al2keplergpu" && -z ${AIR_GAPPED} && ! $REGION =~ ^cn- ]]; t
     sudo rm /etc/yum.repos.d/epel.repo
     sudo rm /etc/yum.repos.d/epel-testing.repo
     sudo amazon-linux-extras disable epel
-    sudo rm -rf /var/cache/yum
+    retry_rm /var/cache/yum
     sudo yum-config-manager --enable amzn2-nvidia
 
     # copy install-nvidia-open-kmod.sh to host
