@@ -98,6 +98,9 @@ sudo getent passwd nvidia-persistenced >/dev/null ||
     -c "NVIDIA Persistence Daemon" nvidia-persistenced
 sudo "$TREES_DIR/${NAMES[0]}/usr/sbin/nvidia-boot-update" post
 
+sudo dnf install -y tar zstd # compress the trees here, and unpack them at boot
+compress_rarely_used_parts
+
 # nvidia-driver-load.sh runs this at boot to set up the instance's tree
 sudo install -m 0755 /tmp/nvidia-tree-setup.sh /etc/ecs/nvidia-tree-setup.sh
 
