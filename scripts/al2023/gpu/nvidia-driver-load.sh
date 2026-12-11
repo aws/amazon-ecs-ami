@@ -2,14 +2,13 @@
 
 set -Eeuo pipefail
 
-readonly NVIDIA_VENDOR_ID="10de" # NVIDIA's PCI vendor ID
-
 # Exit early if no NVIDIA devices are present
-if [[ -z $(lspci -d "${NVIDIA_VENDOR_ID}:") ]]; then
+if ! kmod-util has-nvidia-device; then
   echo >&2 "no NVIDIA devices are present, not loading kernel module!"
   exit 0
 fi
 
+readonly NVIDIA_VENDOR_ID="10de" # NVIDIA's PCI vendor ID
 readonly NVIDIA_GRID_SUBDEVICES=(
   "27b8:1733" # L4:L4-3Q
   "27b8:1735" # L4:L4-6Q
