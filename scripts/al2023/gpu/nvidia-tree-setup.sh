@@ -24,11 +24,13 @@ tree-modules-dir() {
     echo "${TREES_DIR}/${branch}/flavors/${flavor}/lib/modules/${KERNEL_VERSION}/extra"
 }
 
-# Unpack a tree part the build compressed (PATH.tar.zst), the first time it's needed, then delete the archive.
+# Unpack a tree part the build compressed (PATH.tar.zst) the first time it's needed. The archive is deleted only after
+# the unpack finishes, so a boot interrupted partway removes what it had unpacked and starts again.
 unpack-if-compressed() {
     local path=$1
 
-    if [[ ! -d ${path} && -f ${path}.tar.zst ]]; then
+    if [[ -f ${path}.tar.zst ]]; then
+        rm -rf "${path}"
         zstd -dcq "${path}.tar.zst" | tar -C "$(dirname "${path}")" -xf -
         rm -f "${path}.tar.zst"
     fi
