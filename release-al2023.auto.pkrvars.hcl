@@ -1,4 +1,4 @@
-ami_version_al2023        = "20261211"
+ami_version_al2023        = "20261214"
 ecs_agent_version         = "1.108.3"
 ecs_init_rev              = "1"
 docker_version_al2023     = "25.0.18"
