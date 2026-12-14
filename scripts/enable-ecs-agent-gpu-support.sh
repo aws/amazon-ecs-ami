@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 set -ex
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
-# Load common functions.
-. "${DIR}/functions.sh" || exit 1
+# Removes a path, retrying up to 5 times.
+# rm -rf can fail with "Directory not empty" if something adds files while it is deleting.
+function retry_rm() {
+    local path="$1"
+    for i in {1..5}; do
+        sudo rm -rf "$path" && return 0
+        sleep 3
+    done
+    return 1
+}
 
 # Makes sure that a compatible version of gcc is used for compiling NVIDIA driver.
 set_compatible_gcc_version_for_nvidia_compile() {
