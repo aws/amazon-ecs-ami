@@ -5,7 +5,7 @@
 - [Amazon Linux 2 release notes](https://docs.aws.amazon.com/AL2/latest/relnotes/relnotes-al2.html)
 
 ## 20261214
-- al2 ami version: 20261214
+- al2, al2023 ami version: 20261214
 - source al2 ami: amzn2-ami-minimal-hvm-2.0.20261211.0-x86_64-ebs
 - source al2 arm ami: amzn2-ami-minimal-hvm-2.0.20261211.0-arm64-ebs
 - source al2 kernel 5.10 ami: amzn2-ami-minimal-hvm-2.0.20261211.0-x86_64-ebs
@@ -13,6 +13,7 @@
 - source al2023 ami: al2023-ami-minimal-2023.12.20261211.0-kernel-6.1-x86_64
 - source al2023 arm ami: al2023-ami-minimal-2023.12.20261211.0-kernel-6.1-arm64
 - Enhancement - Update ECS Exec SSM Agent version to 3.3.5828.0 [#850](https://github.com/aws/amazon-ecs-ami/pull/850)
+- Enhancement - Bump runc version to 1.4.4 [#859](https://github.com/aws/amazon-ecs-ami/pull/859)
 - bugfix - Retry yum cache removal in the AL2 GPU AMI build [#852](https://github.com/aws/amazon-ecs-ami/pull/852)
 - bugfix - Fix AL2023 builds broken by yum cache retry change [#857](https://github.com/aws/amazon-ecs-ami/pull/857)
 
